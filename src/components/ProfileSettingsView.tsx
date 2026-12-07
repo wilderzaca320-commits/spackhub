@@ -10,6 +10,7 @@ import {
   CreditCard,
   Crown,
   ExternalLink,
+  Heart,
   KeyRound,
   Layers,
   Loader2,
@@ -107,6 +108,7 @@ const NOTIFICATION_GROUPS: { title: string; detail: string; items: NotificationI
 const SECTIONS = [
   { id: 'perfil', label: 'Perfil público', icon: User },
   { id: 'publicaciones', label: 'Mis publicaciones', icon: Layers },
+  { id: 'favoritos', label: 'Mis favoritos', icon: Heart },
   { id: 'suscripciones', label: 'Suscripciones', icon: Crown },
   { id: 'creditos', label: 'Créditos', icon: CreditCard },
   { id: 'notificaciones', label: 'Notificaciones', icon: BellRing },
@@ -162,6 +164,9 @@ export const ProfileSettingsView: React.FC<ProfileSettingsViewProps> = ({
   const [creatingGroup, setCreatingGroup] = useState(false);
   const [publications, setPublications] = useState<ApiPrompt[]>([]);
   const [publicationsLoading, setPublicationsLoading] = useState(true);
+  const [favorites, setFavorites] = useState<ApiPrompt[]>([]);
+  const [favoritesLoading, setFavoritesLoading] = useState(true);
+  const [favoriteBusy, setFavoriteBusy] = useState<number | null>(null);
 
   const applyProfile = (data: ProfileResponse) => {
     setProfile(data);
@@ -211,6 +216,25 @@ export const ProfileSettingsView: React.FC<ProfileSettingsViewProps> = ({
       })
       .finally(() => {
         if (alive) setPublicationsLoading(false);
+      });
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    let alive = true;
+    setFavoritesLoading(true);
+    api.prompts
+      .favorites()
+      .then((response) => {
+        if (alive) setFavorites(response.items);
+      })
+      .catch(() => {
+        if (alive) setFavorites([]);
+      })
+      .finally(() => {
+        if (alive) setFavoritesLoading(false);
       });
     return () => {
       alive = false;
@@ -391,6 +415,26 @@ export const ProfileSettingsView: React.FC<ProfileSettingsViewProps> = ({
 
   const goTo = (id: string) => {
     document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+
+  const removeFavorite = async (item: ApiPrompt) => {
+    if (favoriteBusy !== null) return;
+    setFavoriteBusy(item.id);
+    try {
+      const response = await api.prompts.favorite(item.id);
+      if (!response.favorited) {
+        setFavorites((current) => current.filter((favorite) => favorite.id !== item.id));
+        onShowToast('Favoritos', response.message, 'info');
+      }
+    } catch (error) {
+      onShowToast(
+        'No se pudo quitar de favoritos',
+        error instanceof Error ? error.message : undefined,
+        'error'
+      );
+    } finally {
+      setFavoriteBusy(null);
+    }
   };
 
   if (loading) {
@@ -815,6 +859,98 @@ export const ProfileSettingsView: React.FC<ProfileSettingsViewProps> = ({
                     className="mt-3 inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-slate-900 hover:bg-purple-700 text-white text-xs font-semibold transition"
                   >
                     <Wand2 className="w-3.5 h-3.5" /> Vender mi primera fórmula
+                  </button>
+                </div>
+              )}
+            </div>
+          </section>
+
+          {/* Favoritos */}
+          <section id="favoritos" className="rounded-2xl border border-purple-100 bg-white shadow-xs overflow-hidden scroll-mt-24">
+            <div className="px-5 py-4 border-b border-purple-50 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <h2 className="font-space text-lg font-bold text-slate-900">Mis favoritos</h2>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Las fórmulas que guardaste con el corazón para volver a encontrarlas.
+                </p>
+              </div>
+              <div className="flex items-center gap-2 text-xs text-slate-500">
+                <span className="px-2.5 py-1 rounded-full bg-rose-50 text-rose-700 font-mono-code font-bold text-[10px] uppercase tracking-wider">
+                  {favorites.length} {favorites.length === 1 ? 'guardada' : 'guardadas'}
+                </span>
+                <Heart className="w-5 h-5 text-rose-500" />
+              </div>
+            </div>
+
+            <div className="p-5">
+              {favoritesLoading ? (
+                <div className="py-10 flex flex-col items-center gap-2 text-slate-500">
+                  <Loader2 className="w-5 h-5 animate-spin text-purple-600" />
+                  <p className="text-xs">Cargando tus favoritos…</p>
+                </div>
+              ) : favorites.length ? (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  {favorites.map((item) => (
+                    <div
+                      key={item.id}
+                      className="flex gap-3 p-3 rounded-xl border border-purple-100 bg-white hover:border-purple-200 transition"
+                    >
+                      <img
+                        src={assetFor(item.previewImages?.[0])}
+                        alt={item.title}
+                        className="w-16 h-16 rounded-xl object-cover shrink-0"
+                      />
+                      <div className="min-w-0 flex-1">
+                        <div className="text-sm font-semibold text-slate-900 truncate">
+                          {item.title}
+                        </div>
+                        <div className="text-[11px] text-slate-500 mt-0.5 truncate">
+                          {item.category} · {item.model}
+                        </div>
+                        <div className="text-[11px] font-bold text-purple-700 mt-1">
+                          {item.price} créditos
+                        </div>
+                        <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => onNavigate(`/prompt/${item.id}`)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-purple-200 text-slate-700 hover:bg-purple-50 text-[11px] font-semibold transition"
+                          >
+                            Ver fórmula <ExternalLink className="w-3 h-3" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => removeFavorite(item)}
+                            disabled={favoriteBusy === item.id}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-rose-200 text-rose-700 hover:bg-rose-50 disabled:opacity-60 text-[11px] font-semibold transition"
+                          >
+                            {favoriteBusy === item.id ? (
+                              <Loader2 className="w-3 h-3 animate-spin" />
+                            ) : (
+                              <Heart className="w-3 h-3" />
+                            )}
+                            Quitar
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <div className="py-10 text-center">
+                  <Heart className="w-8 h-8 text-slate-300 mx-auto mb-2" />
+                  <p className="text-sm font-semibold text-slate-700">
+                    Todavía no guardaste ningún favorito
+                  </p>
+                  <p className="text-xs text-slate-500 mt-1">
+                    Tocá el corazón en cualquier fórmula para guardarla y verla acá.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => onNavigate('/')}
+                    className="mt-3 inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-slate-900 hover:bg-purple-700 text-white text-xs font-semibold transition"
+                  >
+                    <Sparkles className="w-3.5 h-3.5" /> Explorar fórmulas
                   </button>
                 </div>
               )}
